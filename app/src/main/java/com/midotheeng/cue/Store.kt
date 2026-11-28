@@ -136,6 +136,15 @@ object Store {
         save(ctx, list)
     }
 
+    /** The way of switching NFC that last worked on this phone: "qs_cover", "qs" or "settings". */
+    fun nfcMethod(ctx: Context): String? =
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("nfcMethod", null)
+
+    fun setNfcMethod(ctx: Context, m: String?) {
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("nfcMethod", m).apply()
+    }
+
     fun setCover(ctx: Context, on: Boolean) {
         _cover.value = on
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()

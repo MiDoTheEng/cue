@@ -248,6 +248,7 @@ class CueService : AccessibilityService() {
         toggleLock.withLock {
             busy = true
             try {
+                fast(targets)?.let { return@withLock it }
                 val needsPanel = targets.any { (t, want) -> qs.knownState(t).let { it == null || it != want } }
                 val useCover = needsPanel && Store.cover.value
                 if (useCover) showCover(label)
@@ -259,6 +260,7 @@ class CueService : AccessibilityService() {
                 removeCover()
 
                 val bad = targets.filter { res[it.first.key] == TileResult.NOT_FOUND || res[it.first.key] == TileResult.FAILED }
+                if (res[Tiles.NFC.key] == TileResult.CHANGED) Store.setNfcMethod(this, if (useCover) "qs_cover" else "qs")
                 qs.lastDump?.let { if (bad.isNotEmpty()) Store.log(this, "Panel showed: $it") }
 
                 // Plan B: try the panel again without the cover (it can hide the tiles on some phones).
@@ -267,6 +269,7 @@ class CueService : AccessibilityService() {
                     Store.log(this, "Retrying without the cover")
                     val again = runCatching { qs.apply(bad) }.getOrDefault(emptyMap())
                     again.forEach { (k, r) -> if (r == TileResult.CHANGED || r == TileResult.ALREADY) res[k] = r }
+                    if (again[Tiles.NFC.key] == TileResult.CHANGED) Store.setNfcMethod(this, "qs")
                     qs.lastDump?.let { d -> if (again.values.any { it == TileResult.NOT_FOUND }) Store.log(this, "Panel showed: $d") }
                 }
 
@@ -276,6 +279,7 @@ class CueService : AccessibilityService() {
                     delay(300)
                     if (nfcViaSettings(nfc.second)) {
                         res[Tiles.NFC.key] = TileResult.CHANGED
+                        Store.setNfcMethod(this, "settings")
                         Store.log(this, "NFC switched using the NFC settings switch")
                     }
                 }
@@ -286,6 +290,31 @@ class CueService : AccessibilityService() {
                 busy = false
             }
         }
+
+    /**
+     * NFC alone, and Cue already knows which way works on this phone: go straight to it,
+     * so the screen only shows one thing. Returns null to fall back to trying everything.
+     */
+    private suspend fun fast(targets: List<Pair<Tile, Boolean>>): Map<String, TileResult>? {
+        if (targets.size != 1 || targets[0].first.key != Tiles.NFC.key) return null
+        val want = targets[0].second
+        if (nfcOn() == want) return mapOf(Tiles.NFC.key to TileResult.ALREADY)
+        val ok = when (Store.nfcMethod(this)) {
+            "settings" -> nfcViaSettings(want)
+            "qs" -> runCatching { qs.apply(targets) }.getOrNull()?.get(Tiles.NFC.key) == TileResult.CHANGED
+            "qs_cover" -> {
+                showCover(if (want) "NFC on" else "NFC off")
+                try { runCatching { qs.apply(targets) }.getOrNull()?.get(Tiles.NFC.key) == TileResult.CHANGED }
+                finally { delay(250); removeCover() }
+            }
+            else -> return null
+        }
+        if (ok) return mapOf(Tiles.NFC.key to TileResult.CHANGED)
+        Store.log(this, "The usual way didn't work this time — trying the others")
+        Store.setNfcMethod(this, null)
+        delay(300)
+        return null
+    }
 
     private fun nfcOn(): Boolean? = runCatching { NfcAdapter.getDefaultAdapter(this)?.isEnabled }.getOrNull()
 
