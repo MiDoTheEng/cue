@@ -12,7 +12,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +34,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -156,7 +160,7 @@ private fun Home(onEdit: (Shortcut) -> Unit, onAdd: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize().statusBarsPadding(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 120.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 48.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
@@ -172,11 +176,7 @@ private fun Home(onEdit: (Shortcut) -> Unit, onAdd: () -> Unit) {
                 SetupCard(a11y && running, notif)
             }
 
-            item { SectionLabel("Shortcuts") }
-            if (shortcuts.isEmpty()) item {
-                Text("No shortcuts yet. Tap + to make one.", color = Muted, modifier = Modifier.padding(vertical = 8.dp))
-            }
-            items(shortcuts, key = { it.id }) { s -> ShortcutRow(s, onClick = { onEdit(s) }) }
+            item { ShortcutBoard(shortcuts, onEdit, onAdd) }
 
             item { Spacer(Modifier.height(8.dp)); SectionLabel("Settings") }
             item {
@@ -220,10 +220,6 @@ private fun Home(onEdit: (Shortcut) -> Unit, onAdd: () -> Unit) {
             }
         }
 
-        FloatingActionButton(
-            onClick = onAdd, containerColor = Ink, contentColor = Paper, shape = CircleShape,
-            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(24.dp),
-        ) { Icon(Icons.Default.Add, "New shortcut") }
     }
 }
 
@@ -294,21 +290,83 @@ private fun AppIcon(bmp: Bitmap?, size: Int = 44) {
     else Box(Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFEAE5DA)))
 }
 
+/** The big rectangle holding every shortcut as a small square, with a "+" square at the end. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ShortcutRow(s: Shortcut, onClick: () -> Unit) {
+private fun ShortcutBoard(shortcuts: List<Shortcut>, onEdit: (Shortcut) -> Unit, onAdd: () -> Unit) {
+    val cols = 3
+    // The Wallet shortcut always sits first.
+    val ordered = shortcuts.sortedBy { if (it.appPackage == WALLET_PKG) 0 else 1 }
+    val cells: List<Shortcut?> = ordered + listOf(null) // null = the "+" square
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Ink).padding(14.dp),
+    ) {
+        Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("My shortcuts", color = Paper, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            Text("${shortcuts.count { it.enabled }} on", color = Paper.copy(alpha = 0.55f), fontSize = 13.sp)
+        }
+        cells.chunked(cols).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { sc ->
+                    Box(Modifier.weight(1f).aspectRatio(1f)) {
+                        if (sc == null) AddSquare(onAdd) else ShortcutSquare(sc, onClick = { onEdit(sc) })
+                    }
+                }
+                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        Text("Tap to edit · hold to switch on/off", color = Paper.copy(alpha = 0.45f), fontSize = 11.sp,
+            modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ShortcutSquare(s: Shortcut, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val icon = remember(s.appPackage) { appIcon(ctx, s.appPackage) }
-    CardBox(Modifier.clickable(onClick = onClick)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(icon)
-            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                Text("When ${s.appLabel} opens", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                Text(summary(s), color = Muted, fontSize = 13.sp)
-            }
-            Switch(s.enabled, { Store.upsert(ctx, s.copy(enabled = it)) })
+    val bg = if (s.enabled) Paper else InkSoft
+    val fg = if (s.enabled) Ink else Paper.copy(alpha = 0.6f)
+    Column(
+        Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)).background(bg)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    Store.upsert(ctx, s.copy(enabled = !s.enabled))
+                    Toast.makeText(ctx, "${shortName(s)} ${if (s.enabled) "off" else "on"}", Toast.LENGTH_SHORT).show()
+                },
+            )
+            .padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Box(Modifier.alpha(if (s.enabled) 1f else 0.5f)) { AppIcon(icon, 30) }
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (s.enabled) Ember else Paper.copy(alpha = 0.25f)))
+        }
+        Spacer(Modifier.weight(1f))
+        Text(shortName(s), color = fg, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(s.tiles.joinToString(" + ") { Tiles.byKey(it).name }, color = fg.copy(alpha = 0.6f), fontSize = 11.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun AddSquare(onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp))
+            .border(1.5.dp, Paper.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Default.Add, "New shortcut", tint = Paper, modifier = Modifier.size(28.dp))
+            Text("New", color = Paper.copy(alpha = 0.7f), fontSize = 12.sp)
         }
     }
 }
+
+private fun shortName(s: Shortcut) = s.appLabel.removePrefix("Google ").ifBlank { s.appLabel }
 
 // ---------- Editor ----------
 
