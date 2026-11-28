@@ -15,6 +15,7 @@ enum class TileResult { CHANGED, ALREADY, NOT_FOUND, FAILED }
 class QsToggler(private val svc: AccessibilityService) {
 
     private val systemUi = "com.android.systemui"
+    var lastDump: String? = null
 
     private fun nfcState(): Boolean? =
         runCatching { NfcAdapter.getDefaultAdapter(svc)?.isEnabled }.getOrNull()
@@ -32,7 +33,9 @@ class QsToggler(private val svc: AccessibilityService) {
 
         svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
         try {
+            lastDump = null
             if (!waitForPanel()) {
+                lastDump = dumpLabels()
                 todo.forEach { results[it.first.key] = TileResult.NOT_FOUND }
                 return results
             }
@@ -48,7 +51,11 @@ class QsToggler(private val svc: AccessibilityService) {
                     delay(400)
                     node = findTile(tile)
                 }
-                if (node == null) { results[tile.key] = TileResult.NOT_FOUND; continue }
+                if (node == null) {
+                    results[tile.key] = TileResult.NOT_FOUND
+                    lastDump = dumpLabels()
+                    continue
+                }
 
                 val before = knownState(tile) ?: readState(node)
                 if (before != null && before == want) { results[tile.key] = TileResult.ALREADY; continue }
@@ -150,7 +157,7 @@ class QsToggler(private val svc: AccessibilityService) {
         return null
     }
 
-    private fun clickable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    fun clickable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         var p: AccessibilityNodeInfo? = node
         var depth = 0
         while (p != null && depth < 6) {
@@ -158,6 +165,23 @@ class QsToggler(private val svc: AccessibilityService) {
             p = p.parent; depth++
         }
         return null
+    }
+
+    /** What the panel shows, for the Activity log when a tile can't be found. */
+    fun dumpLabels(): String {
+        val out = linkedSetOf<String>()
+        for (root in systemUiRoots()) {
+            val queue = ArrayDeque<AccessibilityNodeInfo>()
+            queue.add(root)
+            var seen = 0
+            while (queue.isNotEmpty() && seen < 3000 && out.size < 25) {
+                val n = queue.removeFirst(); seen++
+                val t = (n.contentDescription ?: n.text)?.toString()?.trim()
+                if (!t.isNullOrEmpty() && n.isVisibleToUser) out.add(t.take(30))
+                for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+            }
+        }
+        return if (out.isEmpty()) "(panel not readable)" else out.joinToString(" | ")
     }
 
     private fun scrollPanel(back: Boolean = false): Boolean {

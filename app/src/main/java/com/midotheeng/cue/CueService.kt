@@ -7,6 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.nfc.NfcAdapter
+import android.provider.Settings
+import android.view.accessibility.AccessibilityNodeInfo
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -244,19 +247,95 @@ class CueService : AccessibilityService() {
     private suspend fun toggle(targets: List<Pair<Tile, Boolean>>, label: String): Map<String, TileResult> =
         toggleLock.withLock {
             busy = true
-            val needsPanel = targets.any { (t, want) -> qs.knownState(t).let { it == null || it != want } }
-            if (needsPanel && Store.cover.value) showCover(label)
             try {
-                qs.apply(targets)
-            } catch (t: Throwable) {
-                Store.log(this, "Error: ${t.message}")
-                targets.associate { it.first.key to TileResult.FAILED }
-            } finally {
-                delay(350)
+                val needsPanel = targets.any { (t, want) -> qs.knownState(t).let { it == null || it != want } }
+                val useCover = needsPanel && Store.cover.value
+                if (useCover) showCover(label)
+                val res = runCatching { qs.apply(targets) }.getOrElse { t ->
+                    Store.log(this, "Error: ${t.message}")
+                    targets.associate { it.first.key to TileResult.FAILED }
+                }.toMutableMap()
+                delay(250)
                 removeCover()
+
+                val bad = targets.filter { res[it.first.key] == TileResult.NOT_FOUND || res[it.first.key] == TileResult.FAILED }
+                qs.lastDump?.let { if (bad.isNotEmpty()) Store.log(this, "Panel showed: $it") }
+
+                // Plan B: try the panel again without the cover (it can hide the tiles on some phones).
+                if (bad.isNotEmpty() && useCover) {
+                    delay(300)
+                    Store.log(this, "Retrying without the cover")
+                    val again = runCatching { qs.apply(bad) }.getOrDefault(emptyMap())
+                    again.forEach { (k, r) -> if (r == TileResult.CHANGED || r == TileResult.ALREADY) res[k] = r }
+                    qs.lastDump?.let { d -> if (again.values.any { it == TileResult.NOT_FOUND }) Store.log(this, "Panel showed: $d") }
+                }
+
+                // Plan C for NFC: Android's own NFC switch screen.
+                val nfc = targets.firstOrNull { it.first.key == Tiles.NFC.key }
+                if (nfc != null && res[Tiles.NFC.key] != TileResult.CHANGED && res[Tiles.NFC.key] != TileResult.ALREADY) {
+                    delay(300)
+                    if (nfcViaSettings(nfc.second)) {
+                        res[Tiles.NFC.key] = TileResult.CHANGED
+                        Store.log(this, "NFC switched using the NFC settings switch")
+                    }
+                }
+                res
+            } finally {
+                removeCover()
+                delay(300)
                 busy = false
             }
         }
+
+    private fun nfcOn(): Boolean? = runCatching { NfcAdapter.getDefaultAdapter(this)?.isEnabled }.getOrNull()
+
+    /** Opens Android's NFC switch (a small panel, or the NFC settings page), flips it, and goes back. */
+    private suspend fun nfcViaSettings(want: Boolean): Boolean {
+        if (nfcOn() == want) return true
+        if (isLocked()) { Store.log(this, "NFC settings can't open while locked"); return false }
+        val actions = buildList {
+            if (Build.VERSION.SDK_INT >= 29) add(Settings.Panel.ACTION_NFC)
+            add(Settings.ACTION_NFC_SETTINGS)
+        }
+        for (action in actions) {
+            val opened = runCatching {
+                startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            }.isSuccess
+            if (!opened) continue
+            var clicked = false
+            for (i in 0 until 20) {
+                delay(150)
+                val sw = findSettingsSwitch() ?: continue
+                if (sw.isChecked != want) {
+                    clicked = (qs.clickable(sw) ?: sw).performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                } else clicked = true
+                break
+            }
+            var ok = false
+            if (clicked) for (i in 0 until 15) { delay(150); if (nfcOn() == want) { ok = true; break } }
+            performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            delay(300)
+            if (ok) return true
+        }
+        Store.log(this, "NFC settings switch didn't work either")
+        return false
+    }
+
+    private fun findSettingsSwitch(): AccessibilityNodeInfo? {
+        val roots = runCatching { windows.mapNotNull { it.root } }.getOrDefault(emptyList())
+            .filter { it.packageName?.toString()?.contains("settings") == true }
+        for (root in roots) {
+            val queue = ArrayDeque<AccessibilityNodeInfo>()
+            queue.add(root)
+            var seen = 0
+            while (queue.isNotEmpty() && seen < 2000) {
+                val n = queue.removeFirst(); seen++
+                if (n.isCheckable && n.isVisibleToUser) return n
+                for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+            }
+        }
+        return null
+    }
 
     private fun logResults(res: Map<String, TileResult>, on: Boolean) {
         res.forEach { (key, r) ->

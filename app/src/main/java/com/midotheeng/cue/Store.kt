@@ -95,7 +95,7 @@ object Store {
                 Shortcut(
                     appPackage = WALLET_PKG, appLabel = "Google Wallet",
                     tiles = listOf(Tiles.NFC.key), offOnLeave = true,
-                    offOnNotification = true, notifDelaySec = 2, timeoutSec = 120,
+                    offOnNotification = false, notifDelaySec = 2, timeoutSec = 0,
                 )
             ).also { save(ctx, it) }
         } else runCatching {
@@ -105,6 +105,15 @@ object Store {
             JSONArray(p.getString("log", "[]")).let { a -> List(a.length()) { a.getString(it) } }
         }.getOrDefault(emptyList())
         _cover.value = p.getBoolean("cover", true)
+        if (!p.getBoolean("mig1", false)) {
+            // v2: Wallet shortcut = NFC on while Wallet is open, off when it closes.
+            val fixed = _shortcuts.value.map {
+                if (it.appPackage == WALLET_PKG) it.copy(offOnLeave = true, offOnNotification = false, timeoutSec = 0) else it
+            }
+            _shortcuts.value = fixed
+            save(ctx, fixed)
+            p.edit().putBoolean("mig1", true).apply()
+        }
     }
 
     private fun save(ctx: Context, list: List<Shortcut>) {
