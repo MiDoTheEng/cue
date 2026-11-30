@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Cue</string>
-    <string name="a11y_label">Cue shortcuts</string>
-    <string name="a11y_desc">Lets Cue see which app is open and switch Quick Settings tiles (like NFC) on and off for your shortcuts.</string>
+    <string name="app_name">Shortcut</string>
+    <string name="a11y_label">Shortcut</string>
+    <string name="a11y_desc">Lets Shortcut see which app is open and switch Quick Settings tiles (like NFC) on and off for your shortcuts.</string>
 </resources>

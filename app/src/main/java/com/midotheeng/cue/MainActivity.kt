@@ -55,13 +55,13 @@ import kotlinx.coroutines.withContext
 
 // ---------- Look ----------
 
-private val Ink = Color(0xFF16181D)
-private val InkSoft = Color(0xFF2A2D34)
-private val Paper = Color(0xFFF4F1EA)
-private val Card = Color(0xFFFFFFFF)
-private val Ember = Color(0xFFE8553A)
-private val Muted = Color(0xFF6E6A63)
-private val Good = Color(0xFF2E7D5B)
+internal val Ink = Color(0xFF16181D)
+internal val InkSoft = Color(0xFF2A2D34)
+internal val Paper = Color(0xFFF4F1EA)
+internal val Card = Color(0xFFFFFFFF)
+internal val Ember = Color(0xFFE8553A)
+internal val Muted = Color(0xFF6E6A63)
+internal val Good = Color(0xFF2E7D5B)
 
 private val scheme = lightColorScheme(
     primary = Ink, onPrimary = Paper, secondary = Ember, onSecondary = Color.White,
@@ -74,6 +74,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Store.load(this)
+        Daily.load(this)
+        Daily.schedule(this)
         setContent { MaterialTheme(colorScheme = scheme) { App() } }
     }
 }
@@ -132,10 +134,14 @@ private fun fmtTime(sec: Int) = if (sec < 60) "${sec}s" else "${sec / 60} min"
 fun App() {
     var editing by remember { mutableStateOf<Shortcut?>(null) }
     var isNew by remember { mutableStateOf(false) }
+    var verse by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = Paper) {
         val e = editing
-        if (e == null) {
+        if (verse) {
+            VerseScreen(onClose = { verse = false })
+        } else if (e == null) {
             Home(
+                onVerse = { verse = true },
                 onEdit = { editing = it; isNew = false },
                 onAdd = { editing = Shortcut(appPackage = "", appLabel = "", tiles = listOf(Tiles.NFC.key)); isNew = true },
             )
@@ -146,7 +152,7 @@ fun App() {
 }
 
 @Composable
-private fun Home(onEdit: (Shortcut) -> Unit, onAdd: () -> Unit) {
+private fun Home(onVerse: () -> Unit, onEdit: (Shortcut) -> Unit, onAdd: () -> Unit) {
     val ctx = LocalContext.current
     var a11y by remember { mutableStateOf(a11yOn(ctx)) }
     var notif by remember { mutableStateOf(notifOn(ctx)) }
@@ -165,7 +171,7 @@ private fun Home(onEdit: (Shortcut) -> Unit, onAdd: () -> Unit) {
         ) {
             item {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text("Cue", fontSize = 40.sp, fontWeight = FontWeight.Black, color = Ink)
+                    Text("Shortcut", fontSize = 40.sp, fontWeight = FontWeight.Black, color = Ink)
                     Box(Modifier.padding(start = 4.dp, bottom = 12.dp).size(9.dp).clip(CircleShape).background(Ember))
                 }
                 Text("Things your phone does by itself.", color = Muted, fontSize = 15.sp)
@@ -176,7 +182,7 @@ private fun Home(onEdit: (Shortcut) -> Unit, onAdd: () -> Unit) {
                 SetupCard(a11y && running, notif)
             }
 
-            item { ShortcutBoard(shortcuts, onEdit, onAdd) }
+            item { ShortcutBoard(shortcuts, onVerse, onEdit, onAdd) }
 
             item { Spacer(Modifier.height(8.dp)); SectionLabel("Settings") }
             item {
@@ -213,7 +219,7 @@ private fun Home(onEdit: (Shortcut) -> Unit, onAdd: () -> Unit) {
             }
             item {
                 Text(
-                    "Tip: set the power-button double-tap to open Google Wallet. Cue sees Wallet open, turns NFC on, " +
+                    "Tip: set the power-button double-tap to open Google Wallet. Shortcut sees Wallet open, turns NFC on, " +
                         "and turns it off once the payment notification arrives or you leave Wallet.",
                     color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),
                 )
@@ -231,10 +237,10 @@ private fun SetupCard(a11y: Boolean, notif: Boolean) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Two switches to set up", color = Paper, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        SetupStep(1, "Accessibility", "Lets Cue see which app is open and tap Quick Settings tiles.", a11y) {
+        SetupStep(1, "Accessibility", "Lets Shortcut see which app is open and tap Quick Settings tiles.", a11y) {
             open(ctx, Settings.ACTION_ACCESSIBILITY_SETTINGS)
         }
-        SetupStep(2, "Notification access", "Lets Cue notice Wallet's payment notification.", notif) {
+        SetupStep(2, "Notification access", "Lets Shortcut notice Wallet's payment notification.", notif) {
             open(ctx, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         }
         if (!a11y) {
@@ -273,11 +279,11 @@ private fun SetupStep(n: Int, title: String, body: String, done: Boolean, onClic
 }
 
 @Composable
-private fun SectionLabel(t: String) =
+internal fun SectionLabel(t: String) =
     Text(t.uppercase(), color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
 
 @Composable
-private fun CardBox(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun CardBox(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Card).then(modifier).padding(16.dp),
         content = content,
@@ -293,23 +299,31 @@ private fun AppIcon(bmp: Bitmap?, size: Int = 44) {
 /** The big rectangle holding every shortcut as a small square, with a "+" square at the end. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ShortcutBoard(shortcuts: List<Shortcut>, onEdit: (Shortcut) -> Unit, onAdd: () -> Unit) {
+private fun ShortcutBoard(shortcuts: List<Shortcut>, onVerse: () -> Unit, onEdit: (Shortcut) -> Unit, onAdd: () -> Unit) {
     val cols = 3
     // The Wallet shortcut always sits first.
     val ordered = shortcuts.sortedBy { if (it.appPackage == WALLET_PKG) 0 else 1 }
-    val cells: List<Shortcut?> = ordered + listOf(null) // null = the "+" square
+    val daily by Daily.cfg.collectAsStateWithLifecycle()
+    // Wallet first, then the daily verse, then the rest, then "+".
+    val wallet = ordered.takeWhile { it.appPackage == WALLET_PKG }
+    val cells: List<Any?> = wallet + listOf("verse") + ordered.drop(wallet.size) + listOf(null)
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Ink).padding(14.dp),
     ) {
         Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("My shortcuts", color = Paper, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
-            Text("${shortcuts.count { it.enabled }} on", color = Paper.copy(alpha = 0.55f), fontSize = 13.sp)
+            Text("${shortcuts.count { it.enabled } + (if (daily.enabled) 1 else 0)} on", color = Paper.copy(alpha = 0.55f), fontSize = 13.sp)
         }
         cells.chunked(cols).forEach { row ->
             Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { sc ->
                     Box(Modifier.weight(1f).aspectRatio(1f)) {
-                        if (sc == null) AddSquare(onAdd) else ShortcutSquare(sc, onClick = { onEdit(sc) })
+                        when (sc) {
+                            null -> AddSquare(onAdd)
+                            "verse" -> VerseSquare(daily, onVerse)
+                            is Shortcut -> ShortcutSquare(sc, onClick = { onEdit(sc) })
+                            else -> {}
+                        }
                     }
                 }
                 repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
@@ -436,7 +450,7 @@ private fun Editor(start: Shortcut, isNew: Boolean, onClose: () -> Unit) {
                         },
                     ) { Text("Add") }
                 }
-                Text("Cue taps these in your Quick Settings panel, so each one has to be in the panel.",
+                Text("Shortcut taps these in your Quick Settings panel, so each one has to be in the panel.",
                     color = Muted, fontSize = 12.sp)
             }
 
@@ -470,7 +484,7 @@ private fun Editor(start: Shortcut, isNew: Boolean, onClose: () -> Unit) {
                 }
                 HorizontalDivider(color = Color(0xFFEFEAE0))
                 ToggleRow("Leave it on if it was already on",
-                    "Only switch off what Cue switched on.", s.onlyOffIfCueTurnedOn) {
+                    "Only switch off what Shortcut switched on.", s.onlyOffIfCueTurnedOn) {
                     s = s.copy(onlyOffIfCueTurnedOn = it)
                 }
             }
@@ -479,8 +493,8 @@ private fun Editor(start: Shortcut, isNew: Boolean, onClose: () -> Unit) {
                 SectionLabel("Try it")
                 CardBox {
                     Text(
-                        if (running) "Flips a tile and back, so you can see Cue can reach it."
-                        else "Turn on Cue in Accessibility first.",
+                        if (running) "Flips a tile and back, so you can see Shortcut can reach it."
+                        else "Turn on Shortcut in Accessibility first.",
                         color = Muted, fontSize = 13.sp,
                     )
                     Spacer(Modifier.height(6.dp))
@@ -514,7 +528,7 @@ private fun Editor(start: Shortcut, isNew: Boolean, onClose: () -> Unit) {
 }
 
 @Composable
-private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.padding(start = 6.dp).clip(RoundedCornerShape(10.dp))
             .background(if (selected) Ink else Color(0xFFEFEAE0)).clickable(onClick = onClick)
@@ -523,7 +537,7 @@ private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ToggleRow(title: String, body: String, value: Boolean, onChange: (Boolean) -> Unit) {
+internal fun ToggleRow(title: String, body: String, value: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().clickable { onChange(!value) }.padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {

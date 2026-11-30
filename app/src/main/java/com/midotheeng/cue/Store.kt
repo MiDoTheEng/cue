@@ -10,7 +10,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-/** A Quick Settings tile Cue can switch. `labels` are the names it may have on screen. */
+/** A Quick Settings tile Shortcut can switch. `labels` are the names it may have on screen. */
 data class Tile(val key: String, val name: String, val labels: List<String>)
 
 object Tiles {

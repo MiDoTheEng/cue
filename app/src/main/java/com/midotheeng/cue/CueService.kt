@@ -92,7 +92,7 @@ class CueService : AccessibilityService() {
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, f, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(screenReceiver, f)
-        Store.log(this, "Cue is on")
+        Store.log(this, "Shortcut is on")
     }
 
     override fun onDestroy() {
@@ -292,7 +292,7 @@ class CueService : AccessibilityService() {
         }
 
     /**
-     * NFC alone, and Cue already knows which way works on this phone: go straight to it,
+     * NFC alone, and Shortcut already knows which way works on this phone: go straight to it,
      * so the screen only shows one thing. Returns null to fall back to trying everything.
      */
     private suspend fun fast(targets: List<Pair<Tile, Boolean>>): Map<String, TileResult>? {
@@ -392,7 +392,7 @@ class CueService : AccessibilityService() {
             val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
             val dp = { v: Float -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt() }
             val pill = TextView(this).apply {
-                this.text = "Cue · $text"
+                this.text = "Shortcut · $text"
                 setTextColor(Color.parseColor("#F4F1EA"))
                 textSize = 15f
                 setPadding(dp(20f), dp(12f), dp(20f), dp(12f))

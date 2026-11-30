@@ -27,19 +27,19 @@ jobs:
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk Cue.apk
+        run: cp app/build/outputs/apk/release/app-release.apk Shortcut.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Cue-apk
-          path: Cue.apk
+          name: Shortcut-apk
+          path: Shortcut.apk
 
       - name: Publish to the "latest" release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Cue (latest build)
-          body: "Built from ${{ github.sha }}. Download Cue.apk on your phone and install it."
+          name: Shortcut (latest build)
+          body: "Built from ${{ github.sha }}. Download Shortcut.apk on your phone and install it."
           prerelease: false
           make_latest: true
-          files: Cue.apk
+          files: Shortcut.apk
