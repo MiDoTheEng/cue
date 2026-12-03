@@ -300,13 +300,28 @@ private fun AppIcon(bmp: Bitmap?, size: Int = 44) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ShortcutBoard(shortcuts: List<Shortcut>, onVerse: () -> Unit, onEdit: (Shortcut) -> Unit, onAdd: () -> Unit) {
+    val ctx = LocalContext.current
     val cols = 3
     // The Wallet shortcut always sits first.
     val ordered = shortcuts.sortedBy { if (it.appPackage == WALLET_PKG) 0 else 1 }
     val daily by Daily.cfg.collectAsStateWithLifecycle()
     // Wallet first, then the daily verse, then the rest, then "+".
     val wallet = ordered.takeWhile { it.appPackage == WALLET_PKG }
-    val cells: List<Any?> = wallet + listOf("verse") + ordered.drop(wallet.size) + listOf(null)
+    val cells: List<Any?> = wallet + (if (daily.added) listOf("verse") else emptyList()) + ordered.drop(wallet.size) + listOf(null)
+    var choosing by remember { mutableStateOf(false) }
+    val addClick: () -> Unit = {
+        if (daily.added) onAdd()
+        else { choosing = true }
+    }
+    if (choosing) AlertDialog(
+        onDismissRequest = { choosing = false },
+        title = { Text("New shortcut") },
+        text = { Text("What do you want to add?") },
+        confirmButton = { TextButton(onClick = { choosing = false; onAdd() }) { Text("App shortcut") } },
+        dismissButton = {
+            TextButton(onClick = { choosing = false; Daily.save(ctx, daily.copy(added = true)); onVerse() }) { Text("بيت اليوم") }
+        },
+    )
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Ink).padding(14.dp),
     ) {
@@ -319,7 +334,7 @@ private fun ShortcutBoard(shortcuts: List<Shortcut>, onVerse: () -> Unit, onEdit
                 row.forEach { sc ->
                     Box(Modifier.weight(1f).aspectRatio(1f)) {
                         when (sc) {
-                            null -> AddSquare(onAdd)
+                            null -> AddSquare(addClick)
                             "verse" -> VerseSquare(daily, onVerse)
                             is Shortcut -> ShortcutSquare(sc, onClick = { onEdit(sc) })
                             else -> {}
@@ -355,11 +370,14 @@ private fun ShortcutSquare(s: Shortcut, onClick: () -> Unit) {
         Row(verticalAlignment = Alignment.Top) {
             Box(Modifier.alpha(if (s.enabled) 1f else 0.5f)) { AppIcon(icon, 30) }
             Spacer(Modifier.weight(1f))
-            Box(Modifier.size(8.dp).clip(CircleShape).background(if (s.enabled) Ember else Paper.copy(alpha = 0.25f)))
+            RemoveX(shortName(s), dark = s.enabled) { Store.delete(ctx, s.id) }
         }
         Spacer(Modifier.weight(1f))
-        Text(shortName(s), color = fg, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(shortName(s), color = fg, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Box(Modifier.padding(start = 5.dp).size(7.dp).clip(CircleShape).background(if (s.enabled) Ember else Paper.copy(alpha = 0.25f)))
+        }
         Text(s.tiles.joinToString(" + ") { Tiles.byKey(it).name }, color = fg.copy(alpha = 0.6f), fontSize = 11.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -378,6 +396,27 @@ private fun AddSquare(onClick: () -> Unit) {
             Text("New", color = Paper.copy(alpha = 0.7f), fontSize = 12.sp)
         }
     }
+}
+
+/** Small × in a square's corner; asks once, then removes. */
+@Composable
+internal fun RemoveX(name: String, dark: Boolean, onRemove: () -> Unit) {
+    var ask by remember { mutableStateOf(false) }
+    Box(
+        Modifier.size(24.dp).clip(CircleShape)
+            .background(if (dark) Ink.copy(alpha = 0.08f) else Paper.copy(alpha = 0.15f))
+            .clickable { ask = true },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Default.Close, "Remove", tint = if (dark) Ink.copy(alpha = 0.6f) else Paper.copy(alpha = 0.7f),
+            modifier = Modifier.size(14.dp))
+    }
+    if (ask) AlertDialog(
+        onDismissRequest = { ask = false },
+        title = { Text("Remove $name?") },
+        confirmButton = { TextButton(onClick = { ask = false; onRemove() }) { Text("Remove", color = Ember) } },
+        dismissButton = { TextButton(onClick = { ask = false }) { Text("Cancel") } },
+    )
 }
 
 private fun shortName(s: Shortcut) = s.appLabel.removePrefix("Google ").ifBlank { s.appLabel }

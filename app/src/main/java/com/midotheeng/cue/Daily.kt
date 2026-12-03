@@ -28,6 +28,7 @@ data class DailyVerse(
     val name: String = "",
     val phone: String = "",
     val instagram: String = "",
+    val added: Boolean = true,
 )
 
 object Daily {
@@ -44,6 +45,7 @@ object Daily {
         _cfg.value = DailyVerse(
             p.getBoolean("enabled", false), p.getInt("hour", 9), p.getInt("minute", 0),
             p.getString("name", "") ?: "", p.getString("phone", "") ?: "", p.getString("insta", "") ?: "",
+            p.getBoolean("added", true),
         )
     }
 
@@ -51,7 +53,7 @@ object Daily {
         _cfg.value = c
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("enabled", c.enabled).putInt("hour", c.hour).putInt("minute", c.minute)
-            .putString("name", c.name).putString("phone", c.phone).putString("insta", c.instagram)
+            .putString("name", c.name).putString("phone", c.phone).putString("insta", c.instagram).putBoolean("added", c.added)
             .apply()
         schedule(ctx)
     }
@@ -76,7 +78,7 @@ object Daily {
         )
         am.cancel(pi)
         val c = _cfg.value
-        if (!c.enabled) return
+        if (!c.enabled || !c.added) return
         val at = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, c.hour); set(Calendar.MINUTE, c.minute)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)

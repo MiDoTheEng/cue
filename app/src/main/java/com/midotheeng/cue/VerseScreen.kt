@@ -69,10 +69,13 @@ fun VerseSquare(c: DailyVerse, onClick: () -> Unit) {
                 Icon(Icons.Default.Favorite, null, tint = Paper, modifier = Modifier.size(17.dp))
             }
             Spacer(Modifier.weight(1f))
-            Box(Modifier.size(8.dp).clip(CircleShape).background(if (c.enabled) Ember else Paper.copy(alpha = 0.25f)))
+            RemoveX("بيت اليوم", dark = c.enabled) { Daily.save(ctx, c.copy(added = false, enabled = false)) }
         }
         Spacer(Modifier.weight(1f))
-        Text("بيت اليوم", color = fg, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("بيت اليوم", color = fg, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+            Box(Modifier.padding(start = 5.dp).size(7.dp).clip(CircleShape).background(if (c.enabled) Ember else Paper.copy(alpha = 0.25f)))
+        }
         Text(
             if (c.name.isBlank()) "غزل كل يوم" else "${c.name} · ${fmtClock(c.hour, c.minute)}",
             color = fg.copy(alpha = 0.6f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
